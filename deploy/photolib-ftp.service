@@ -1,0 +1,36 @@
+[Unit]
+Description=PhotoLib camera uploads and Svelte console
+After=network-online.target mysql.service caddy.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=photolib-ftp
+Group=photolib-ftp
+StateDirectory=photolib-ftp
+StateDirectoryMode=0700
+WorkingDirectory=/opt/photolib-ftp-install/photolib-ftp-linux-amd64
+Environment=FTP_SPOOL_DIR=/var/lib/photolib-ftp/spool
+EnvironmentFile=-/opt/photolib-ftp-install/photolib-ftp-linux-amd64/.env
+EnvironmentFile=-/etc/photolib-ftp/.env
+EnvironmentFile=-/opt/photolib-ftp-install/.env
+ExecStart=/opt/photolib-ftp-install/photolib-ftp-linux-amd64/photolib-ftp
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=60s
+UMask=0077
+NoNewPrivileges=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

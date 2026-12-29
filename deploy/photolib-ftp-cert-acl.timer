@@ -1,0 +1,11 @@
+[Unit]
+Description=Restore camera certificate read ACL after Caddy replaces its files
+
+[Timer]
+OnBootSec=15s
+OnCalendar=minutely
+AccuracySec=5s
+Unit=photolib-ftp-cert-acl.service
+
+[Install]
+WantedBy=timers.target

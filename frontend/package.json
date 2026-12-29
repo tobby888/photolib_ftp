@@ -1,0 +1,21 @@
+{
+  "name": "photolib-ftp-frontend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test src/*.test.js",
+    "test:browser": "npm run build && node --test tests/browser.test.js"
+  },
+  "devDependencies": {
+    "@lucide/svelte": "^1.95.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "ldrs": "^1.1.9",
+    "playwright": "1.64.1",
+    "svelte": "^5.57.3",
+    "vite": "^8.3.6"
+  }
+}

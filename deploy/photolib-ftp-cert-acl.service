@@ -1,0 +1,18 @@
+[Unit]
+Description=Allow PhotoLib FTP read access to only the camera site's renewed Caddy certificate
+After=caddy.service
+ConditionPathExists=/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/ftp.photowarehouse.cn/ftp.photowarehouse.cn.key
+
+[Service]
+Type=oneshot
+User=caddy
+Group=caddy
+WorkingDirectory=/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/ftp.photowarehouse.cn
+ExecStart=/usr/bin/setfacl -m u:photolib-ftp:r-- ftp.photowarehouse.cn.crt ftp.photowarehouse.cn.key
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/caddy/.local/share/caddy/certificates/acme-v02.api.letsencrypt.org-directory/ftp.photowarehouse.cn
+ProtectHome=yes
+PrivateTmp=yes
+PrivateNetwork=yes
+CapabilityBoundingSet=

@@ -1,0 +1,49 @@
+name: Build
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_DATABASE: photolib_ftp_test
+          MYSQL_USER: ftp_test
+          MYSQL_PASSWORD: ci-${{ github.run_id }}
+          MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping --silent -h 127.0.0.1"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: sh build.sh
+      - run: npm --prefix frontend test
+      - run: npx playwright install --with-deps chromium
+        working-directory: frontend
+      - run: npm --prefix frontend run test:browser
+      - run: go vet ./...
+      - run: go test -race -count=1 ./...
+        env:
+          FTP_TEST_DB_DSN: ftp_test:ci-${{ github.run_id }}@tcp(127.0.0.1:3306)/photolib_ftp_test
+      - uses: actions/upload-artifact@v4
+        with:
+          name: photolib-ftp-linux-amd64
+          path: photolib-ftp
+          if-no-files-found: error

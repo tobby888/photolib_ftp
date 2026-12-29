@@ -1,0 +1,16 @@
+ftp.photowarehouse.cn {
+	tls {
+		key_type rsa2048
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			preferred_chains {
+				root_common_name "ISRG Root X1"
+			}
+		}
+	}
+
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8093 {
+		header_up X-Real-IP {remote_host}
+	}
+}
