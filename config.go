@@ -28,6 +28,9 @@ type config struct {
 	webAddr, ftpAddr, publicURL, idpURL, clientID, clientSecret string
 	baseURL, siteURL, token, dsn, spool, passiveIP              string
 	maxSpool                                                    int64
+	minFree                                                     int64
+	maxClients, maxUploads, forwardWorkers                      int
+	uploadWait                                                  time.Duration
 	firstPort, lastPort                                         int
 	certs                                                       *CertManager
 	info                                                        serverInfo
@@ -38,6 +41,33 @@ func env(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func (c *config) loadCapacity() error {
+	var minFreeMB int
+	for _, setting := range []struct {
+		key                 string
+		dest                *int
+		fallback, low, high int
+	}{
+		{"FTP_MAX_CLIENTS", &c.maxClients, 128, 1, 512},
+		{"FTP_MAX_UPLOADS", &c.maxUploads, 16, 1, 128},
+		{"FTP_FORWARD_WORKERS", &c.forwardWorkers, 2, 1, 8},
+		{"FTP_MIN_FREE_MB", &minFreeMB, 1024, 0, 1 << 30},
+	} {
+		n, err := strconv.Atoi(env(setting.key, strconv.Itoa(setting.fallback)))
+		if err != nil || n < setting.low || n > setting.high {
+			return fmt.Errorf("%s 应为 %d 到 %d 之间的整数", setting.key, setting.low, setting.high)
+		}
+		*setting.dest = n
+	}
+	c.minFree = int64(minFreeMB) << 20
+	wait, err := time.ParseDuration(env("FTP_UPLOAD_WAIT", "15s"))
+	if err != nil || wait < time.Second || wait > 30*time.Second {
+		return errors.New("FTP_UPLOAD_WAIT 应在 1s 到 30s 之间")
+	}
+	c.uploadWait = wait
+	return nil
 }
 
 func origin(raw string) (string, error) {
@@ -116,6 +146,9 @@ func loadConfig() (config, error) {
 		return c, errors.New("单张限额应为 1~100 MiB，且不超过本地队列总限额")
 	}
 	c.info.MaxBytes, c.maxSpool = int64(maxMB)<<20, int64(spoolMB)<<20
+	if err := c.loadCapacity(); err != nil {
+		return c, err
+	}
 	switch strings.ToLower(env("FTP_TLS_REQUIRED", "true")) {
 	case "true":
 	case "false":

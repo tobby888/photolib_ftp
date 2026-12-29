@@ -64,6 +64,7 @@ func testService(t *testing.T) (*service, string) {
 		})
 	}
 	cfg := config{publicURL: "https://camera.example", ftpAddr: "127.0.0.1:0",
+		maxClients: 128, maxUploads: 16, uploadWait: 15 * time.Second, forwardWorkers: 2,
 		firstPort: 48200, lastPort: 48300, passiveIP: "127.0.0.1", spool: t.TempDir(), maxSpool: 16 << 20,
 		clientID: "photolib-ftp", clientSecret: randomToken(), token: randomToken(),
 		info: serverInfo{TLS: "required", MaxBytes: 1 << 20}}

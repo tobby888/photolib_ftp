@@ -52,7 +52,13 @@ func limit(s string, max int) string {
 }
 
 func (s *service) logAudit(subject, ip, action, detail string, success bool) error {
-	err := audit(context.Background(), s.db, subject, ip, action, detail, success)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return s.logAuditContext(ctx, subject, ip, action, detail, success)
+}
+
+func (s *service) logAuditContext(ctx context.Context, subject, ip, action, detail string, success bool) error {
+	err := audit(ctx, s.db, subject, ip, action, detail, success)
 	if err != nil {
 		log.Printf("审计记录失败 (%s): %v", action, err)
 	}

@@ -19,6 +19,12 @@ type service struct {
 	cfg       config
 	db        *sql.DB
 	sessions  sync.Map
+	receiving chan struct{}
+	waiting   atomic.Int64
+	overload  atomic.Int64
+	reserveMu sync.Mutex
+	reserved  int64
+	// Bytes on disk plus the full allowance of each unfinished transfer.
 	spoolUsed atomic.Int64
 }
 
@@ -65,19 +71,27 @@ func run() error {
 	if cfg.certs != nil {
 		workers.Go(func() { cfg.certs.Run(ctx) })
 	}
-	for range 2 {
+	for range cfg.forwardWorkers {
 		workers.Go(func() { s.runWorker(ctx) })
 	}
 	go func() { failures <- camera.Serve() }()
 	go func() { failures <- web.ListenAndServe() }()
-	log.Printf("PhotoLib FTP: web=%s ftp=%s TLS=%s", cfg.webAddr, camera.Addr(), cfg.info.TLS)
+	log.Printf("PhotoLib FTP: web=%s ftp=%s TLS=%s clients=%d uploads=%d wait=%s workers=%d",
+		cfg.webAddr, camera.Addr(), cfg.info.TLS, cfg.maxClients, cfg.maxUploads, cfg.uploadWait, cfg.forwardWorkers)
 	timer := time.NewTicker(time.Hour)
 	defer timer.Stop()
+	metrics := time.NewTicker(time.Minute)
+	defer metrics.Stop()
 	for ctx.Err() == nil {
 		select {
 		case err = <-failures:
 			cancel()
 		case <-ctx.Done():
+		case <-metrics.C:
+			busy, waiting, refused, used := len(s.receiving), s.waiting.Load(), s.overload.Swap(0), s.spoolUsed.Load()
+			if busy > 0 || waiting > 0 || refused > 0 || used > 0 {
+				log.Printf("FTP 接收中=%d 等待=%d 本分钟容量拒绝=%d 暂存含预留=%d/%d B", busy, waiting, refused, used, cfg.maxSpool)
+			}
 		case <-timer.C:
 			if cleanErr := s.sweep(false); cleanErr != nil {
 				log.Printf("清理接收目录失败: %v", cleanErr)
