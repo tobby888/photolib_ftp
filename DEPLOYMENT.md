@@ -90,7 +90,7 @@ sudo ufw allow 21/tcp
 sudo ufw allow 50000:50049/tcp
 ```
 
-使用 NAT 或云弹性公网 IP 时，将 `FTP_PASSIVE_IP` 填为公网 IPv4。被动端口逐个同号映射。控制端口映射到其他外部端口时同步修改 `FTP_PUBLIC_PORT` 和相机端口。PASV 用服务通告的地址，EPSV 沿用控制连接地址。控制和数据连接须由同一客户端 IP 到达同一 Go 实例，不要用 FTP ALG 改写连接。被动端口按需监听，空闲时看不到 50 个监听端口是正常现象。
+使用 NAT 或云弹性公网 IP 时，将 `FTP_PASSIVE_IP` 填为公网 IPv4。被动端口逐个同号映射。控制端口映射到其他外部端口时同步修改 `FTP_PUBLIC_PORT` 和相机端口。PASV 用服务通告的地址，EPSV 沿用控制连接地址。控制和数据连接须由同一客户端 IP 到达同一 Go 实例，不要用 FTP ALG 改写连接。默认 50 个被动端口按需打开，启用后可复用至进程停止。同一个出口 IP 同时等待建立的数据连接仍各需一个端口，活动现场请将网络延迟和同时建连数纳入测试。
 
 ## 04　注册 IdP 应用并授予主站权限
 
@@ -233,6 +233,11 @@ FTP_DB_DSN='photolib_ftp:REPLACE_WITH_DB_PASSWORD@tcp(127.0.0.1:3306)/photolib_f
 FTP_SPOOL_DIR=/var/lib/photolib-ftp/spool
 FTP_MAX_FILE_MB=100
 FTP_MAX_SPOOL_MB=10240
+FTP_MIN_FREE_MB=1024
+FTP_MAX_CLIENTS=128
+FTP_MAX_UPLOADS=16
+FTP_UPLOAD_WAIT=15s
+FTP_FORWARD_WORKERS=2
 
 FTP_LISTEN_ADDR=0.0.0.0:21
 FTP_PUBLIC_HOST=ftp.photowarehouse.cn
@@ -578,6 +583,23 @@ EXIT;
 ```
 
 `QUEUED` 表示等待，`SENDING` 包括转发与主站处理，`RETRY` 表示稍后重试，`SENT` 表示已入库，`FAILED` 表示需要处理。失败的暂存原件通常在超过 24 小时后清扫，切勿依赖它保管原片。RAW 在主站使用 LibRaw 和 libjpeg-turbo 解码并按目标体积直接编码。当前单文件上限 100 MiB，超过 3200 万像素的适用 CFA 画面按半宽半高处理，实际机型和压缩模式需试传。
+
+### 活动前检查两段队列
+
+建议先升级主站，确认 Flyway 已执行 `V96__ftp_photo_queue.sql`，再升级 FTP 服务。两边沿用原接口和各自的数据库账号。FTP 的 `ftp_upload` 继续使用原表，主站的 `photo_ftp_queue` 只保存待领取的照片编号。主站按单实例部署，任务领取后异常中断由卡单恢复任务接手。
+
+1. 在 FTP 库执行下方第一条查询，查看各阶段积压张数和原片体积。在主站库单独执行第二条，核对待处理数。两段队列都能看到已上传但尚未处理的同一张照片，两边的数量不能直接相加。
+2. 观察 `journalctl -fu photolib-ftp` 中每分钟的接收、等待、容量拒绝和暂存用量。用 `df -h /var/lib/photolib-ftp/spool` 核对余量。高峰期间待办增加、拍摄暂停后逐步归零是预期行为。FTP 已返回 226 的照片，要等主站确认入库才会释放暂存。
+3. 若 FTP 库的 `QUEUED` 增长而主站待办很少，先排查主站连通性和 OSS 出口带宽。主站待办持续增长时检查图片处理日志、CPU 和磁盘。达到约 128 张 `SENDING` 后，FTP 会暂停新增转发，继续查询已有任务。提高转发并发无法加速主站解码。接收超时、磁盘不足被拒的文件需从相机重传。配置范围和容量估算见 [活动高峰容量](README.md#活动高峰容量)。
+
+```sql
+-- FTP 服务库
+SELECT status, COUNT(*) AS photos, ROUND(SUM(size)/1048576) AS source_mib, MIN(created_at) AS oldest
+FROM ftp_upload WHERE status IN ('QUEUED','RETRY','SENDING') GROUP BY status;
+
+-- PhotoLib 主站库
+SELECT COUNT(*) AS waiting FROM photo_ftp_queue;
+```
 
 ## 12　给摄影师的现场配置
 

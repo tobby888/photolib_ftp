@@ -206,6 +206,11 @@ func (s *service) transfer(ctx context.Context, j *upload) (photoState, error) {
 	var state photoState
 	if j.photoID > 0 {
 		err := s.photoLib(ctx, j.subject, http.MethodGet, fmt.Sprintf("/photos/%d", j.photoID), nil, &state)
+		// A previous worker may have stopped after PUT but before the
+		// completion request, or the response may have been lost.
+		if err == nil && int64(state.ID) == j.photoID && state.Status == "UPLOADING" && state.FailureReason == "" {
+			return s.completeStored(ctx, j.subject, state.ID)
+		}
 		return state, err
 	}
 	f, err := os.Open(s.spoolPath(j.ID))
@@ -232,6 +237,27 @@ func (s *service) transfer(ctx context.Context, j *upload) (photoState, error) {
 	if err := putSource(ctx, t, f, j.Size); err != nil {
 		return state, err
 	}
-	err = s.photoLib(ctx, j.subject, http.MethodPost, fmt.Sprintf("/photos/%d/complete", t.PhotoID), nil, &state)
+	// Record the successful PUT before notifying PhotoLib. A restart can
+	// now resume with the photo ID alone, without saving a signed URL.
+	// Allow an in-progress shutdown to persist the checkpoint as well.
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
+	defer cancel()
+	res, err := s.db.ExecContext(saveCtx, `UPDATE ftp_upload SET photo_id=?,message='已上传，等待主站确认'
+		WHERE id=? AND status='SENDING' AND photo_id=0`, t.PhotoID, j.ID)
+	if err != nil {
+		return state, errors.New("记录存储上传结果失败")
+	}
+	if n, err := res.RowsAffected(); err != nil || n != 1 {
+		return state, errors.New("无法确认存储上传记录")
+	}
+	return s.completeStored(ctx, j.subject, t.PhotoID)
+}
+
+func (s *service) completeStored(ctx context.Context, subject string, id mainID) (photoState, error) {
+	var state photoState
+	err := s.photoLib(ctx, subject, http.MethodPost, fmt.Sprintf("/photos/%d/complete", id), nil, &state)
+	if err == nil && state.ID != id {
+		return photoState{}, errors.New("无法确认主站图片编号")
+	}
 	return state, err
 }

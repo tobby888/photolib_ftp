@@ -165,12 +165,18 @@ func TestSpoolLimits(t *testing.T) {
 	}
 	defer f.Close()
 	upload := &incoming{camera: &camera{service: s}, file: f, digest: sha256.New()}
-	if _, err := upload.Write([]byte("123456789")); err == nil || s.spoolUsed.Load() != 0 {
+	must(t, s.reserveSpool())
+	if _, err := upload.Write([]byte("123456789")); err == nil || upload.size != 0 {
 		t.Fatal("single file quota")
 	}
-	s.spoolUsed.Store(8)
-	if _, err := upload.Write([]byte("12345")); err == nil || s.spoolUsed.Load() != 8 {
+	if err := s.reserveSpool(); err == nil || s.spoolUsed.Load() != 8 {
 		t.Fatal("aggregate quota")
+	}
+	s.settleSpool(4)
+	must(t, s.reserveSpool())
+	s.settleSpool(0)
+	if s.spoolUsed.Load() != 4 || s.reserved != 0 {
+		t.Fatal("unused quota was not released")
 	}
 }
 
@@ -198,7 +204,9 @@ func TestMainSiteLongIDs(t *testing.T) {
 
 func TestFTPSDefaultAndExplicitPlainOptIn(t *testing.T) {
 	t.Chdir(t.TempDir())
-	for _, name := range []string{"FTP_LISTEN_ADDR", "FTP_PUBLIC_PORT", "FTP_PASSIVE_IP", "FTP_PASSIVE_MIN", "FTP_PASSIVE_MAX", "FTP_MAX_FILE_MB", "FTP_MAX_SPOOL_MB", "FTP_TLS_REQUIRED", "FTP_TLS_DOMAIN", "FTP_TLS_CERT_FILE", "FTP_TLS_KEY_FILE", "FTP_TLS_RELOAD_INTERVAL", "PHOTOLIB_PUBLIC_URL"} {
+	for _, name := range []string{"FTP_LISTEN_ADDR", "FTP_PUBLIC_PORT", "FTP_PASSIVE_IP", "FTP_PASSIVE_MIN", "FTP_PASSIVE_MAX",
+		"FTP_MAX_FILE_MB", "FTP_MAX_SPOOL_MB", "FTP_MAX_CLIENTS", "FTP_MAX_UPLOADS", "FTP_UPLOAD_WAIT", "FTP_FORWARD_WORKERS", "FTP_MIN_FREE_MB",
+		"FTP_TLS_REQUIRED", "FTP_TLS_DOMAIN", "FTP_TLS_CERT_FILE", "FTP_TLS_KEY_FILE", "FTP_TLS_RELOAD_INTERVAL", "PHOTOLIB_PUBLIC_URL"} {
 		t.Setenv(name, "")
 	}
 	for k, v := range map[string]string{
